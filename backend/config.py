@@ -8,6 +8,8 @@ class Settings(BaseSettings):
     sf_password: str = ""
     sf_security_token: str = ""
     sf_domain: str = "login"
+    # Tried if login via sf_domain fails (e.g. org's My Domain, without .salesforce.com).
+    sf_fallback_domain: str = "trainningdemo-dev-ed.my"
 
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-4-6"

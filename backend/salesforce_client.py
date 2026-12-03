@@ -20,6 +20,7 @@ class SalesforceClient:
         self._sf: Salesforce | None = None
         self.last_error: str | None = None
         self._auth_failed_at: float | None = None
+        self.domain_in_use: str | None = None
 
     @property
     def sf(self) -> Salesforce:
@@ -31,22 +32,33 @@ class SalesforceClient:
                     f"Previous login failed ({self.last_error}); not retrying for "
                     f"{AUTH_FAILURE_COOLDOWN_SECONDS // 60} minutes. Fix credentials and redeploy.",
                 )
-            try:
-                self._sf = Salesforce(
-                    username=settings.sf_username,
-                    password=settings.sf_password,
-                    security_token=settings.sf_security_token,
-                    domain=settings.sf_domain,
-                )
-                self.last_error = None
-                self._auth_failed_at = None
-                log.info("salesforce_connected", domain=settings.sf_domain)
-            except Exception as e:
-                self.last_error = f"{type(e).__name__}: {e}"
-                if isinstance(e, SalesforceAuthenticationFailed):
-                    self._auth_failed_at = time.time()
-                log.error("salesforce_login_failed", error=self.last_error)
-                raise
+            domains = [settings.sf_domain]
+            if settings.sf_fallback_domain and settings.sf_fallback_domain != settings.sf_domain:
+                domains.append(settings.sf_fallback_domain)
+
+            errors = []
+            for domain in domains:
+                try:
+                    self._sf = Salesforce(
+                        username=settings.sf_username,
+                        password=settings.sf_password,
+                        security_token=settings.sf_security_token,
+                        domain=domain,
+                    )
+                    self.last_error = None
+                    self._auth_failed_at = None
+                    self.domain_in_use = domain
+                    log.info("salesforce_connected", domain=domain)
+                    return self._sf
+                except Exception as e:
+                    errors.append((domain, e))
+                    log.error("salesforce_login_failed", domain=domain, error=f"{type(e).__name__}: {e}")
+
+            self.last_error = "; ".join(f"[{d}] {type(e).__name__}: {e}" for d, e in errors)
+            # Only back off on real credential rejections, not timeouts/outages.
+            if any("INVALID_LOGIN" in str(e) for _, e in errors):
+                self._auth_failed_at = time.time()
+            raise errors[-1][1]
         return self._sf
 
     @retry(

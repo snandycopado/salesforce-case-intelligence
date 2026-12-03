@@ -107,10 +107,11 @@ def health():
                     "is_sandbox": org[0].get("IsSandbox", False),
                 }
             org_info["username"] = settings.sf_username
+            org_info["sf_domain_in_use"] = sf_client.domain_in_use
         except Exception:
             org_info["username"] = settings.sf_username
             org_info["salesforce_error"] = sf_client.last_error
-            org_info["sf_domain_in_use"] = settings.sf_domain
+            org_info["sf_domain_configured"] = settings.sf_domain
 
     missing = [k.upper() for k in ("sf_username", "sf_password", "sf_security_token", "anthropic_api_key")
                if not getattr(settings, k)]
