@@ -9,12 +9,27 @@ log = structlog.get_logger()
 
 class SalesforceClient:
     def __init__(self):
-        self.sf = Salesforce(
-            username=settings.sf_username,
-            password=settings.sf_password,
-            security_token=settings.sf_security_token,
-            domain=settings.sf_domain,
-        )
+        # Connect lazily so a bad credential doesn't crash the app at startup.
+        self._sf: Salesforce | None = None
+        self.last_error: str | None = None
+
+    @property
+    def sf(self) -> Salesforce:
+        if self._sf is None:
+            try:
+                self._sf = Salesforce(
+                    username=settings.sf_username,
+                    password=settings.sf_password,
+                    security_token=settings.sf_security_token,
+                    domain=settings.sf_domain,
+                )
+                self.last_error = None
+                log.info("salesforce_connected", domain=settings.sf_domain)
+            except Exception as e:
+                self.last_error = f"{type(e).__name__}: {e}"
+                log.error("salesforce_login_failed", error=self.last_error)
+                raise
+        return self._sf
 
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(min=2, max=10))
     def query(self, soql: str) -> list[dict]:

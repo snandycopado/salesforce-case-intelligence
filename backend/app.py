@@ -109,9 +109,13 @@ def health():
             org_info["username"] = settings.sf_username
         except Exception:
             org_info["username"] = settings.sf_username
+            org_info["salesforce_error"] = sf_client.last_error
 
+    missing = [k.upper() for k in ("sf_username", "sf_password", "sf_security_token", "anthropic_api_key")
+               if not getattr(settings, k)]
     return {
         "status": "healthy",
+        "missing_env_vars": missing,
         "articles_in_store": vector_store.get_article_count() if vector_store else 0,
         **org_info,
     }
