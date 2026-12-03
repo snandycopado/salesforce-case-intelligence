@@ -13,7 +13,7 @@ services:
       - key: SF_SECURITY_TOKEN
         sync: false
       - key: SF_DOMAIN
-        value: login
+        value: trainningdemo-dev-ed.my
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: ANTHROPIC_MODEL

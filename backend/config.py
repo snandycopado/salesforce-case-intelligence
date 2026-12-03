@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 from pathlib import Path
 
@@ -10,6 +11,24 @@ class Settings(BaseSettings):
 
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-4-6"
+
+    @field_validator("sf_username", "sf_password", "sf_security_token", "sf_domain",
+                     "anthropic_api_key", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        # Tolerate values pasted with surrounding whitespace or quotes.
+        if isinstance(v, str):
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                v = v[1:-1].strip()
+        return v
+
+    @field_validator("sf_domain")
+    @classmethod
+    def _normalize_domain(cls, v: str) -> str:
+        # Accept "https://x.my.salesforce.com/" as well as "x.my".
+        v = v.removeprefix("https://").rstrip("/")
+        return v.removesuffix(".salesforce.com") or "login"
 
     knowledge_base_dir: Path = Path("./knowledge_base/articles")
     vector_store_dir: Path = Path("./knowledge_base/vectors")
