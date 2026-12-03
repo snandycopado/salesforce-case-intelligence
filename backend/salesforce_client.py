@@ -1,10 +1,17 @@
+import time
+
 from simple_salesforce import Salesforce
-from tenacity import retry, stop_after_attempt, wait_exponential
+from simple_salesforce.exceptions import SalesforceAuthenticationFailed
+from tenacity import retry, retry_if_not_exception_type, stop_after_attempt, wait_exponential
 import structlog
 
 from config import settings
 
 log = structlog.get_logger()
+
+# After a failed login, wait this long before trying again. Every failed
+# attempt counts toward Salesforce's lockout limit, so don't hammer it.
+AUTH_FAILURE_COOLDOWN_SECONDS = 600
 
 
 class SalesforceClient:
@@ -12,10 +19,18 @@ class SalesforceClient:
         # Connect lazily so a bad credential doesn't crash the app at startup.
         self._sf: Salesforce | None = None
         self.last_error: str | None = None
+        self._auth_failed_at: float | None = None
 
     @property
     def sf(self) -> Salesforce:
         if self._sf is None:
+            if (self._auth_failed_at is not None
+                    and time.time() - self._auth_failed_at < AUTH_FAILURE_COOLDOWN_SECONDS):
+                raise SalesforceAuthenticationFailed(
+                    "LOGIN_COOLDOWN",
+                    f"Previous login failed ({self.last_error}); not retrying for "
+                    f"{AUTH_FAILURE_COOLDOWN_SECONDS // 60} minutes. Fix credentials and redeploy.",
+                )
             try:
                 self._sf = Salesforce(
                     username=settings.sf_username,
@@ -24,14 +39,22 @@ class SalesforceClient:
                     domain=settings.sf_domain,
                 )
                 self.last_error = None
+                self._auth_failed_at = None
                 log.info("salesforce_connected", domain=settings.sf_domain)
             except Exception as e:
                 self.last_error = f"{type(e).__name__}: {e}"
+                if isinstance(e, SalesforceAuthenticationFailed):
+                    self._auth_failed_at = time.time()
                 log.error("salesforce_login_failed", error=self.last_error)
                 raise
         return self._sf
 
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(min=2, max=10))
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(min=2, max=10),
+        retry=retry_if_not_exception_type(SalesforceAuthenticationFailed),
+        reraise=True,
+    )
     def query(self, soql: str) -> list[dict]:
         result = self.sf.query_all(soql)
         return result.get("records", [])
