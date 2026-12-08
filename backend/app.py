@@ -1,4 +1,5 @@
 import json
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -92,6 +93,14 @@ class KnowledgeGenResponse(BaseModel):
     message: str
 
 
+def _mask(value: str) -> str:
+    if not value:
+        return "(empty)"
+    if len(value) <= 4:
+        return f"{len(value)} chars"
+    return f"{value[0]}…{value[-1]} ({len(value)} chars)"
+
+
 @app.get("/health")
 def health():
     org_info = {}
@@ -112,6 +121,12 @@ def health():
             org_info["username"] = settings.sf_username
             org_info["salesforce_error"] = sf_client.last_error
             org_info["sf_domain_configured"] = settings.sf_domain
+            # Masked hints so the deployed values can be compared without revealing them.
+            org_info["credential_hints"] = {
+                "SF_PASSWORD": _mask(settings.sf_password),
+                "SF_SECURITY_TOKEN": _mask(settings.sf_security_token),
+            }
+            org_info["deployed_commit"] = os.environ.get("RENDER_GIT_COMMIT", "")[:7] or None
 
     missing = [k.upper() for k in ("sf_username", "sf_password", "sf_security_token", "anthropic_api_key")
                if not getattr(settings, k)]
