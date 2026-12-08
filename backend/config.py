@@ -10,12 +10,16 @@ class Settings(BaseSettings):
     sf_domain: str = "login"
     # Tried if login via sf_domain fails (e.g. org's My Domain, without .salesforce.com).
     sf_fallback_domain: str = "trainningdemo-dev-ed.my"
+    # OAuth client credentials (Connected App / External Client App). When set,
+    # these are used instead of username + password + token (SOAP login).
+    sf_consumer_key: str = ""
+    sf_consumer_secret: str = ""
 
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-4-6"
 
     @field_validator("sf_username", "sf_password", "sf_security_token", "sf_domain",
-                     "anthropic_api_key", mode="before")
+                     "sf_consumer_key", "sf_consumer_secret", "anthropic_api_key", mode="before")
     @classmethod
     def _strip(cls, v):
         # Tolerate values pasted with surrounding whitespace or quotes.

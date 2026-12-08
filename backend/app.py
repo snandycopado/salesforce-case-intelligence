@@ -117,19 +117,28 @@ def health():
                 }
             org_info["username"] = settings.sf_username
             org_info["sf_domain_in_use"] = sf_client.domain_in_use
+            org_info["sf_auth_method"] = sf_client.auth_method
         except Exception:
             org_info["username"] = settings.sf_username
             org_info["salesforce_error"] = sf_client.last_error
             org_info["sf_domain_configured"] = settings.sf_domain
             # Masked hints so the deployed values can be compared without revealing them.
-            org_info["credential_hints"] = {
-                "SF_PASSWORD": _mask(settings.sf_password),
-                "SF_SECURITY_TOKEN": _mask(settings.sf_security_token),
-            }
+            if settings.sf_consumer_key and settings.sf_consumer_secret:
+                org_info["credential_hints"] = {
+                    "SF_CONSUMER_KEY": _mask(settings.sf_consumer_key),
+                    "SF_CONSUMER_SECRET": _mask(settings.sf_consumer_secret),
+                }
+            else:
+                org_info["credential_hints"] = {
+                    "SF_PASSWORD": _mask(settings.sf_password),
+                    "SF_SECURITY_TOKEN": _mask(settings.sf_security_token),
+                }
             org_info["deployed_commit"] = os.environ.get("RENDER_GIT_COMMIT", "")[:7] or None
 
-    missing = [k.upper() for k in ("sf_username", "sf_password", "sf_security_token", "anthropic_api_key")
-               if not getattr(settings, k)]
+    required = (("sf_consumer_key", "sf_consumer_secret")
+                if settings.sf_consumer_key or settings.sf_consumer_secret
+                else ("sf_username", "sf_password", "sf_security_token"))
+    missing = [k.upper() for k in (*required, "anthropic_api_key") if not getattr(settings, k)]
     return {
         "status": "healthy",
         "missing_env_vars": missing,

@@ -21,6 +21,7 @@ class SalesforceClient:
         self.last_error: str | None = None
         self._auth_failed_at: float | None = None
         self.domain_in_use: str | None = None
+        self.auth_method: str | None = None
 
     @property
     def sf(self) -> Salesforce:
@@ -32,19 +33,35 @@ class SalesforceClient:
                     f"Previous login failed ({self.last_error}); not retrying for "
                     f"{AUTH_FAILURE_COOLDOWN_SECONDS // 60} minutes. Fix credentials and redeploy.",
                 )
-            domains = [settings.sf_domain]
-            if settings.sf_fallback_domain and settings.sf_fallback_domain != settings.sf_domain:
-                domains.append(settings.sf_fallback_domain)
+            use_oauth = bool(settings.sf_consumer_key and settings.sf_consumer_secret)
+            if use_oauth:
+                # Client credentials flow needs the org's My Domain, not login/test.
+                domain = settings.sf_domain
+                if domain in ("login", "test") and settings.sf_fallback_domain:
+                    domain = settings.sf_fallback_domain
+                domains = [domain]
+            else:
+                domains = [settings.sf_domain]
+                if settings.sf_fallback_domain and settings.sf_fallback_domain != settings.sf_domain:
+                    domains.append(settings.sf_fallback_domain)
 
             errors = []
             for domain in domains:
                 try:
-                    self._sf = Salesforce(
-                        username=settings.sf_username,
-                        password=settings.sf_password,
-                        security_token=settings.sf_security_token,
-                        domain=domain,
-                    )
+                    if use_oauth:
+                        self._sf = Salesforce(
+                            consumer_key=settings.sf_consumer_key,
+                            consumer_secret=settings.sf_consumer_secret,
+                            domain=domain,
+                        )
+                    else:
+                        self._sf = Salesforce(
+                            username=settings.sf_username,
+                            password=settings.sf_password,
+                            security_token=settings.sf_security_token,
+                            domain=domain,
+                        )
+                    self.auth_method = "oauth_client_credentials" if use_oauth else "soap_password"
                     self.last_error = None
                     self._auth_failed_at = None
                     self.domain_in_use = domain
@@ -56,7 +73,7 @@ class SalesforceClient:
 
             self.last_error = "; ".join(f"[{d}] {type(e).__name__}: {e}" for d, e in errors)
             # Only back off on real credential rejections, not timeouts/outages.
-            if any("INVALID_LOGIN" in str(e) for _, e in errors):
+            if any(s in str(e) for _, e in errors for s in ("INVALID_LOGIN", "invalid_client", "invalid_grant")):
                 self._auth_failed_at = time.time()
             raise errors[-1][1]
         return self._sf
